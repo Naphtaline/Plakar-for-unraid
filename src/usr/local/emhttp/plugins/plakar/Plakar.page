@@ -1,0 +1,52 @@
+Menu="Utilities"
+Title="Plakar"
+Icon="plakar.png"
+Tag="archive"
+---
+<?php
+/* Plakar for Unraid - main WebGUI page */
+$plk_csrf = $var['csrf_token'] ?? '';
+?>
+<link type="text/css" rel="stylesheet" href="<?autov('/plugins/plakar/css/plakar.css')?>">
+
+<div id="plk-app" class="plk">
+  <div class="plk-header">
+    <div class="plk-brand">
+      <img src="/plugins/plakar/images/plakar.png" alt="">
+      <div>
+        <div class="plk-title">Plakar</div>
+        <div class="plk-sub" id="plk-version">...</div>
+      </div>
+    </div>
+    <nav class="plk-tabs" id="plk-tabs">
+      <a data-tab="dashboard" class="active"><i class="fa fa-tachometer"></i> Dashboard</a>
+      <a data-tab="jobs"><i class="fa fa-calendar"></i> Backups</a>
+      <a data-tab="klosets"><i class="fa fa-database"></i> Klosets</a>
+      <a data-tab="snapshots"><i class="fa fa-history"></i> Snapshots &amp; restore</a>
+      <a data-tab="activity"><i class="fa fa-list-alt"></i> Activity</a>
+      <a data-tab="settings"><i class="fa fa-cog"></i> Settings</a>
+    </nav>
+  </div>
+
+  <div id="plk-alert"></div>
+
+  <section class="plk-pane active" data-pane="dashboard"></section>
+  <section class="plk-pane" data-pane="jobs"></section>
+  <section class="plk-pane" data-pane="klosets"></section>
+  <section class="plk-pane" data-pane="snapshots"></section>
+  <section class="plk-pane" data-pane="activity"></section>
+  <section class="plk-pane" data-pane="settings"></section>
+</div>
+
+<div id="plk-modal" class="plk-modal" hidden>
+  <div class="plk-modal-box">
+    <div class="plk-modal-head"><span id="plk-modal-title"></span><a class="plk-x" data-close>&times;</a></div>
+    <div class="plk-modal-body" id="plk-modal-body"></div>
+    <div class="plk-modal-foot" id="plk-modal-foot"></div>
+  </div>
+</div>
+
+<script>
+window.PLK_CSRF = <?=json_encode($plk_csrf)?>;
+</script>
+<script src="<?autov('/plugins/plakar/js/plakar.js')?>"></script>

@@ -1,0 +1,134 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name          "plakar">
+<!ENTITY author        "YOUR_ACCOUNT">
+<!ENTITY version       "2026.12.18">
+<!ENTITY md5           "7bcce6ecbe08da6377479ca615127116">
+<!ENTITY github        "YOUR_ACCOUNT/plakar-unraid">
+<!ENTITY branch        "main">
+<!ENTITY pluginURL     "https://raw.githubusercontent.com/&github;/&branch;/plakar.plg">
+<!ENTITY pkgURL        "https://raw.githubusercontent.com/&github;/&branch;/archive">
+<!ENTITY plgPATH       "/boot/config/plugins/&name;">
+<!ENTITY plakarVersion "1.1.8">
+<!ENTITY plakarSHA256  "67c6237eb26ef2cb864941e8444b8877fa6531a0fc9b2a332653b455ea2831b4">
+]>
+
+<PLUGIN name="&name;"
+        author="&author;"
+        version="&version;"
+        pluginURL="&pluginURL;"
+        launch="Settings/Plakar"
+        icon="archive"
+        support="https://github.com/&github;/issues"
+        min="6.12.0">
+
+<CHANGES>
+### 2026.12.17
+- First release: web interface built into Unraid for Plakar &plakarVersion;
+- Kloset management (local, SFTP, S3, custom), encryption
+- Backup jobs: shares, VMs (shutdown or libvirt snapshot), system directories
+- Cron scheduling, GFS retention, Unraid notifications
+- Snapshot browsing and restore
+</CHANGES>
+
+<!-- Plugin package (WebGUI + scripts) -->
+<FILE Name="&plgPATH;/&name;-&version;-x86_64-1.txz" Run="upgradepkg --install-new">
+<URL>&pkgURL;/&name;-&version;-x86_64-1.txz</URL>
+<MD5>&md5;</MD5>
+</FILE>
+
+<!-- Plakar binary install (cached on the USB flash drive) -->
+<FILE Run="/bin/bash">
+<INLINE>
+<![CDATA[
+set -u
+PLG="/boot/config/plugins/plakar"
+VER="1.1.8"
+SHA="67c6237eb26ef2cb864941e8444b8877fa6531a0fc9b2a332653b455ea2831b4"
+
+case "$(uname -m)" in
+  x86_64) ARCH=amd64 ;;
+  *) echo "Architecture $(uname -m) not supported"; exit 1 ;;
+esac
+
+TGZ="plakar_${VER}_linux_${ARCH}.tar.gz"
+URL="https://github.com/PlakarKorp/plakar/releases/download/v${VER}/${TGZ}"
+mkdir -p "$PLG/bin" "$PLG/keys" "$PLG/plakar" "$PLG/data" "$PLG/state" "$PLG/logs"
+
+check() { [ -f "$PLG/bin/$TGZ" ] && echo "$SHA  $PLG/bin/$TGZ" | sha256sum -c --status; }
+
+if ! check; then
+  echo "Downloading Plakar ${VER}..."
+  rm -f "$PLG/bin/$TGZ"
+  if ! curl -fsSL --retry 3 --connect-timeout 15 -o "$PLG/bin/$TGZ.part" "$URL"; then
+    echo "ERROR: download failed from $URL"
+    rm -f "$PLG/bin/$TGZ.part"
+    exit 1
+  fi
+  mv "$PLG/bin/$TGZ.part" "$PLG/bin/$TGZ"
+  if ! check; then
+    echo "ERROR: invalid SHA-256 checksum for $TGZ"
+    rm -f "$PLG/bin/$TGZ"
+    exit 1
+  fi
+fi
+
+# Remove older cached versions
+find "$PLG/bin" -maxdepth 1 -name 'plakar_*_linux_*.tar.gz' ! -name "$TGZ" -delete
+
+TMP="$(mktemp -d)"
+tar -xzf "$PLG/bin/$TGZ" -C "$TMP"
+BIN="$(find "$TMP" -type f -name plakar | head -n1)"
+if [ -z "$BIN" ]; then
+  echo "ERROR: plakar binary not found in the archive"
+  rm -rf "$TMP"
+  exit 1
+fi
+install -m 0755 "$BIN" /usr/local/bin/plakar
+rm -rf "$TMP"
+
+chmod 700 "$PLG/keys"
+mkdir -p /var/local/plakar/tasks
+chmod 700 /var/local/plakar
+
+# Regenerate the schedule (also at server boot)
+php -r 'require "/usr/local/emhttp/plugins/plakar/include/lib.php"; plk_write_cron();'
+
+echo ""
+echo "Plakar $(/usr/local/bin/plakar version 2>/dev/null | head -n1) installed."
+echo "Interface: Settings > User Utilities > Plakar"
+]]>
+</INLINE>
+</FILE>
+
+<!-- Uninstall -->
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+<![CDATA[
+PLG="/boot/config/plugins/plakar"
+# Cleanly cancel running tasks (stopped VMs are restarted)
+for f in /var/local/plakar/tasks/*.json; do
+  [ -f "$f" ] && grep -q '"status": "running"' "$f" && touch "${f%.json}.cancel"
+done
+for i in $(seq 1 60); do
+  pgrep -f plugins/plakar/scripts/plakar-run.php >/dev/null || break
+  sleep 2
+done
+pkill -f plugins/plakar/scripts/plakar-run.php 2>/dev/null
+grep -o ' /tmp/plakar-vm/[^ ]*' /proc/mounts | sort -r | while read -r m; do umount -l "$m"; done
+rm -f "$PLG/plakar.cron"
+[ -x /usr/local/sbin/update_cron ] && /usr/local/sbin/update_cron
+removepkg plakar >/dev/null 2>&1
+rm -f /usr/local/bin/plakar
+rm -rf /usr/local/emhttp/plugins/plakar /var/local/plakar
+rm -rf "$PLG/bin" "$PLG"/plakar-*.txz
+echo ""
+echo "Plakar plugin removed."
+echo "The configuration and kloset PASSPHRASES are kept in $PLG"
+echo "(delete this folder manually if you no longer need it)."
+echo "The data backed up in the klosets was not touched."
+]]>
+</INLINE>
+</FILE>
+
+</PLUGIN>

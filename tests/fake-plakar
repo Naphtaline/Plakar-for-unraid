@@ -1,0 +1,56 @@
+#!/usr/bin/php
+<?php
+// Fake plakar for the plugin tests: logs every call, mimics v1.1.8 outputs.
+// run.sh copies it to <test root>/bin/plakar; behaviour switches are files in <test root>/ctl/.
+$T = dirname(__DIR__);
+$a = array_slice($argv, 1);
+file_put_contents("$T/calls.log", json_encode($a) . "\n", FILE_APPEND);
+$ctl = fn($n) => file_exists("$T/ctl/$n");
+// skip global flags
+$key = null;
+while ($a && $a[0][0] === '-') { $f = array_shift($a); $v = array_shift($a); if ($f === '-keyfile') $key = trim(file_get_contents($v)); }
+$cmd = array_shift($a);
+if ($cmd === 'version') { echo "plakar/v1.1.8\n"; exit(0); }
+if ($cmd === 'store') { exit(0); }
+if ($cmd === 'pkg') { echo $a[0] === 'list' ? "s3@v1.0.0\n" : "installed\n"; exit(0); }
+if ($cmd === 'at') {
+    $repo = array_shift($a); $sub = array_shift($a);
+    if ($key !== null && $key !== 'goodpass1' && $sub !== 'create') { fwrite(STDERR, "repository passphrase is incorrect\n"); exit(1); }
+    switch ($sub) {
+        case 'create': if ($ctl('create_fail')) { fwrite(STDERR, "create: could not create repository\n"); exit(1); } echo "created $repo\n"; exit(0);
+        case 'info': echo "Version: 1.1.0\nSnapshots: 3\n"; exit(0);
+        case 'check': case 'maintenance': echo "$sub ok\n"; exit(0);
+        case 'ls':
+            $target = null; foreach ($a as $x) if (strpos($x, ':') !== false) $target = $x;
+            if ($ctl('ls_slow')) sleep(5);
+            if ($target === null) {
+                $now = time();
+                $rows = [
+                  [$now - 3600, 'a1', '1.2 GiB', '42s', '/mnt/user/appdata', 'unraid,share'],
+                  [$now - 86400, 'b2', '123 B', '0s', '/boot', 'unraid,system'],
+                  [$now - 86400*2, 'c3', '64 GiB', '12m3s', '/tmp/plakar-vm/Windows-11', ''],
+                ];
+                foreach ($rows as $r) printf("%s %3s%10s%10s %s%s\n", gmdate('Y-m-d\TH:i:s\Z', $r[0]), str_pad($r[1], 64, 'f'), $r[2], $r[3], $r[4], $r[5] ? " tags=$r[5]" : '');
+                exit(0);
+            }
+            [$snap, $p] = explode(':', $target, 2);
+            $name = $p === '/' ? '/' : basename($p);
+            $e = [["drwxr-xr-x", "root", "root", "4.0 KiB", $name, '']];
+            if (basename($p) !== 'empty') {
+                $e[] = ["drwxr-xr-x", "nobody", "users", "4.0 KiB", "plex", ''];
+                $e[] = ["-rw-r--r--", "<unknown>", "<unknown>", "12 KiB", "notes with spaces.txt", ''];
+                $e[] = ["Lrwxrwxrwx", "root", "root", "7 B", "link", ' -> notes'];
+            }
+            foreach ($e as $r) printf("%s %s % 8s % 8s % 8s %s%s\n", '2026-12-16T10:00:00Z', $r[0], $r[1], $r[2], $r[3], $r[4], $r[5]);
+            exit(0);
+        case 'backup':
+            echo "backup: " . implode(' ', $a) . "\n";
+            if ($ctl('backup_slow')) { for ($i = 0; $i < 30; $i++) { echo "progress $i\n"; sleep(1); } }
+            if ($ctl('backup_fail')) { fwrite(STDERR, "backup: permission denied\n"); exit(1); }
+            echo "created unencrypted snapshot " . substr(md5(implode($a)), 0, 8) . "\n"; exit(0);
+        case 'rm': echo "removed " . count($a) - 1 . " snapshot(s)\n"; exit(0);
+        case 'restore': echo "restore " . implode(' ', $a) . "\n"; exit(0);
+        case 'ui': echo "listening\n"; for ($i = 0; $i < 120; $i++) sleep(1); exit(0);
+    }
+}
+fwrite(STDERR, "fake plakar: unsupported " . json_encode($argv) . "\n"); exit(2);
