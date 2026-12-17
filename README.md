@@ -35,15 +35,23 @@ Both the interface and cron go through `plakar-run.php`. The runner drives `virs
 
 ## Installation
 
-1. Publish this repository on GitHub, then replace `YOUR_ACCOUNT` in `plakar.plg`
-   (`author` and `github` entities).
-2. Build the package:
+In Unraid: **Plugins → Install Plugin**, paste this URL and click **Install**:
+
+```
+https://raw.githubusercontent.com/Naphtaline/Plakar-for-unraid/main/plakar.plg
+```
+
+### Publishing a new version
+
+1. Build the package:
    ```bash
    ./build.sh
    ```
    This creates `archive/plakar-<version>-x86_64-1.txz` and updates the version and MD5 in `plakar.plg`.
-3. Push `plakar.plg` and `archive/` to the `main` branch.
-4. In Unraid: **Plugins → Install Plugin**, paste the raw URL of `plakar.plg`.
+   Add an entry to `<CHANGES>` in `plakar.plg`.
+2. Commit and push `plakar.plg` and `archive/` to the `main` branch; Unraid then offers the update.
+
+A fork must also change the `author` and `github` entities in `plakar.plg`.
 
 The Plakar binary (version pinned in `plakar.plg`, `plakarVersion` entity) is downloaded from the
 official GitHub releases, **verified with SHA-256**, and cached on the USB flash drive: reinstalling at

@@ -1,10 +1,10 @@
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
 <!ENTITY name          "plakar">
-<!ENTITY author        "YOUR_ACCOUNT">
+<!ENTITY author        "Naphtaline">
 <!ENTITY version       "2026.12.18">
 <!ENTITY md5           "7bcce6ecbe08da6377479ca615127116">
-<!ENTITY github        "YOUR_ACCOUNT/plakar-unraid">
+<!ENTITY github        "Naphtaline/Plakar-for-unraid">
 <!ENTITY branch        "main">
 <!ENTITY pluginURL     "https://raw.githubusercontent.com/&github;/&branch;/plakar.plg">
 <!ENTITY pkgURL        "https://raw.githubusercontent.com/&github;/&branch;/archive">
