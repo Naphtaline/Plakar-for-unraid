@@ -25,6 +25,9 @@ defined('PLK_RUN') || define('PLK_RUN', '/var/local/plakar');
 defined('PLK_TASKS') || define('PLK_TASKS', PLK_RUN . '/tasks');
 defined('PLK_VM_STAGING') || define('PLK_VM_STAGING', '/tmp/plakar-vm');
 defined('PLK_RUNNER') || define('PLK_RUNNER', PLK_PLUGIN . '/scripts/plakar-run.php');
+defined('PLK_MNT') || define('PLK_MNT', '/mnt');
+defined('PLK_SHARE_CFG') || define('PLK_SHARE_CFG', '/boot/config/shares');
+defined('PLK_EMHTTP_VAR') || define('PLK_EMHTTP_VAR', '/var/local/emhttp/var.ini');
 
 /* ------------------------------------------------------------------ */
 /* File helpers                                                       */
@@ -272,7 +275,7 @@ function plk_installed(): bool
 function plk_cachedir(): string
 {
     $dir = plk_settings()['cachedir'];
-    if (strpos($dir, '/mnt/') === 0 && !plk_array_started()) return '/tmp/plakar-cache';
+    if (strpos($dir, PLK_MNT . '/') === 0 && !plk_array_started()) return '/tmp/plakar-cache';
     return $dir;
 }
 
@@ -466,19 +469,24 @@ function plk_retention_select(array $snaps, array $policy): array
 
 function plk_array_started(): bool
 {
-    $var = @parse_ini_file('/var/local/emhttp/var.ini');
+    $var = @parse_ini_file(PLK_EMHTTP_VAR);
     return is_array($var) && ($var['mdState'] ?? '') === 'STARTED';
+}
+
+function plk_share_path(string $share): string
+{
+    return PLK_MNT . '/user/' . $share;
 }
 
 function plk_shares(): array
 {
     $shares = [];
-    foreach (glob('/boot/config/shares/*.cfg') ?: [] as $f) {
+    foreach (glob(PLK_SHARE_CFG . '/*.cfg') ?: [] as $f) {
         $name = basename($f, '.cfg');
         $cfg = @parse_ini_file($f) ?: [];
-        $shares[$name] = ['name' => $name, 'path' => "/mnt/user/$name", 'comment' => $cfg['shareComment'] ?? ''];
+        $shares[$name] = ['name' => $name, 'path' => plk_share_path($name), 'comment' => $cfg['shareComment'] ?? ''];
     }
-    foreach (glob('/mnt/user/*', GLOB_ONLYDIR) ?: [] as $d) {
+    foreach (glob(PLK_MNT . '/user/*', GLOB_ONLYDIR) ?: [] as $d) {
         $name = basename($d);
         if (!isset($shares[$name])) $shares[$name] = ['name' => $name, 'path' => $d, 'comment' => ''];
     }
@@ -597,6 +605,264 @@ function plk_job_running(string $jobid, ?array $tasks = null): ?array
         if (($t['job'] ?? '') === $jobid && in_array($t['status'], ['running', 'pending'], true)) return $t;
     }
     return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Exclusions: same semantics as Plakar (kloset/exclude, which uses    */
+/* go-git gitignore patterns matched against the absolute path)        */
+/* ------------------------------------------------------------------ */
+
+/** Exclusion lines of a job, exactly as the runner passes them to -ignore. */
+function plk_job_ignore_lines(array $job): array
+{
+    $out = [];
+    foreach (preg_split('/\r?\n/', (string)($job['excludes'] ?? '')) as $pat) {
+        $pat = trim($pat);
+        if ($pat !== '' && $pat[0] !== '#') $out[] = $pat;
+    }
+    return $out;
+}
+
+/** Parses exclusion lines (kloset preprocessLine + go-git ParsePattern). */
+function plk_ignore_rules(array $lines): array
+{
+    $rules = [];
+    foreach ($lines as $line) {
+        $line = rtrim($line, "\r");
+        $t = rtrim($line, ' ');
+        if ($t !== $line && substr($t, -1) === '\\') $t = substr($t, 0, -1) . ' ';
+        $line = $t;
+        if ($line === '' || $line[0] === '#') continue;
+        if (strncmp($line, '\\#', 2) === 0) $line = substr($line, 1);
+        $r = ['inclusion' => false, 'dirOnly' => false];
+        if ($line[0] === '!') {
+            $r['inclusion'] = true;
+            $line = substr($line, 1);
+        }
+        if (substr($line, -2) !== '\\ ') $line = rtrim($line, ' ');
+        if (substr($line, -1) === '/') {
+            $r['dirOnly'] = true;
+            $line = substr($line, 0, -1);
+        }
+        $r['glob'] = strpos($line, '/') !== false;
+        $r['pattern'] = explode('/', $line);
+        $rules[] = $r;
+    }
+    return $rules;
+}
+
+/** go-git pattern.globMatch */
+function plk_ignore_glob(array $r, array $path, bool $isDir): bool
+{
+    $matched = false;
+    $canTraverse = false;
+    $last = count($r['pattern']) - 1;
+    foreach ($r['pattern'] as $i => $p) {
+        if ($p === '') {
+            $canTraverse = false;
+            continue;
+        }
+        if ($p === '**') {
+            if ($i === $last) break;
+            $canTraverse = true;
+            continue;
+        }
+        if (strpos($p, '**') !== false) return false;
+        if (!$path) return false;
+        if ($canTraverse) {
+            $canTraverse = false;
+            while ($path) {
+                $e = array_shift($path);
+                if (fnmatch($p, $e)) {
+                    $matched = true;
+                    break;
+                } elseif (!$path) {
+                    $matched = false;
+                }
+            }
+        } else {
+            if (!fnmatch($p, $path[0])) return false;
+            $matched = true;
+            array_shift($path);
+        }
+    }
+    if ($matched && $r['dirOnly'] && !$isDir && !$path) $matched = false;
+    return $matched;
+}
+
+/** go-git pattern.Match: null = no match, true = excluded, false = re-included (!pattern). */
+function plk_ignore_rule_match(array $r, array $path, bool $isDir): ?bool
+{
+    if (!$path) return null;
+    if ($r['glob']) {
+        if (!plk_ignore_glob($r, $path, $isDir)) return null;
+    } else {
+        $ok = false;
+        $n = count($path);
+        foreach ($path as $i => $name) {
+            if (!fnmatch($r['pattern'][0], $name)) continue;
+            $ok = !($r['dirOnly'] && !$isDir && $i === $n - 1);
+            break;
+        }
+        if (!$ok) return null;
+    }
+    return !$r['inclusion'];
+}
+
+/** kloset RuleSet.IsExcluded: the last matching rule wins. */
+function plk_ignore_excluded(array $rules, string $path, bool $isDir): bool
+{
+    if (!$rules) return false;
+    if ($path !== '' && $path[0] === '/') $path = substr($path, 1);
+    $comps = explode('/', $path);
+    $ignore = false;
+    foreach ($rules as $r) {
+        $m = plk_ignore_rule_match($r, $comps, $isDir);
+        if ($m !== null) $ignore = $m;
+    }
+    return $ignore;
+}
+
+/**
+ * Whether Plakar skips $path when backing up $root: it walks from $root down and
+ * does not enter an excluded directory, so every level is checked.
+ */
+function plk_ignore_skips(array $rules, string $root, string $path, bool $isDir): bool
+{
+    if (!$rules) return false;
+    $cur = $root;
+    $rest = $path === $root ? [] : explode('/', substr($path, strlen($root) + 1));
+    while (true) {
+        $leaf = !$rest;
+        if (plk_ignore_excluded($rules, $cur, $leaf ? $isDir : true)) return true;
+        if ($leaf) return false;
+        $cur .= '/' . array_shift($rest);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Backup coverage of files and folders                               */
+/* ------------------------------------------------------------------ */
+
+/** Path backed up by a source (null for VMs). */
+function plk_source_root(array $src): ?string
+{
+    switch ($src['type'] ?? '') {
+        case 'share':
+            return plk_share_path($src['value']);
+        case 'path':
+        case 'system':
+            return $src['value'];
+        default:
+            return null;
+    }
+}
+
+/** Time of the last successful backup of one source of a job. */
+function plk_source_last_ok(array $state, array $src): ?int
+{
+    if (isset($state['sources'][$src['name']]['last_ok'])) return (int)$state['sources'][$src['name']]['last_ok'];
+    // States written before per-source tracking: a fully successful run covers every source.
+    if (!isset($state['sources']) && ($state['status'] ?? '') === 'ok') return (int)$state['last_run'];
+    return null;
+}
+
+/**
+ * Adds 'cov' to each entry of directory $dir: which saved jobs back it up.
+ *   cov.state: ok (backed up), changed (file modified since its last backup),
+ *              planned (selected but not backed up yet), partial (folder containing
+ *              backed-up items), excluded (inside a source but excluded), none
+ *   cov.jobs:  [{job, name, state, last_ok}]
+ * $entries: [['name' => .., 'dir' => bool, 'mtime' => int], ...]
+ */
+function plk_coverage(string $dir, array $entries, ?array $jobs = null): array
+{
+    $srcs = [];
+    foreach ($jobs ?? plk_jobs() as $job) {
+        $state = plk_job_state($job['id']);
+        $rules = plk_ignore_rules(plk_job_ignore_lines($job));
+        foreach ($job['sources'] ?? [] as $src) {
+            $root = plk_source_root($src);
+            if ($root === null) continue;
+            $info = ['job' => $job['id'], 'name' => $job['name'] ?? $job['id'], 'last_ok' => plk_source_last_ok($state, $src)];
+            if ($dir === $root || strpos($dir, $root . '/') === 0) {
+                // Listing inside this source: is $dir itself reached by the walk?
+                $srcs[] = $info + ['root' => $root, 'rules' => $rules, 'mode' => 'inside', 'skipped' => plk_ignore_skips($rules, $root, $dir, true)];
+            } elseif (strpos($root, $dir . '/') === 0) {
+                $srcs[] = $info + ['root' => $root, 'rules' => $rules, 'mode' => 'below'];
+            }
+        }
+    }
+    $rank = ['ok' => 5, 'changed' => 4, 'planned' => 3, 'partial' => 2, 'excluded' => 1, 'none' => 0];
+    foreach ($entries as &$e) {
+        $full = $dir . '/' . $e['name'];
+        $hits = [];
+        foreach ($srcs as $s) {
+            $st = null;
+            if ($s['mode'] === 'inside') {
+                $st = $s['skipped'] || plk_ignore_excluded($s['rules'], $full, $e['dir']) ? 'excluded' : 'in';
+            } elseif ($full === $s['root']) {
+                $st = plk_ignore_skips($s['rules'], $s['root'], $full, $e['dir']) ? 'excluded' : 'in';
+            } elseif ($e['dir'] && strpos($s['root'], $full . '/') === 0) {
+                $st = 'partial';
+            }
+            if ($st === null) continue;
+            if ($st === 'in') {
+                if ($s['last_ok'] === null) $st = 'planned';
+                elseif (!$e['dir'] && (int)($e['mtime'] ?? 0) > $s['last_ok']) $st = 'changed';
+                else $st = 'ok';
+            }
+            $hits[] = ['job' => $s['job'], 'name' => $s['name'], 'state' => $st, 'last_ok' => $s['last_ok']];
+        }
+        $best = 'none';
+        foreach ($hits as $h) if ($rank[$h['state']] > $rank[$best]) $best = $h['state'];
+        $e['cov'] = ['state' => $best, 'jobs' => $hits];
+    }
+    unset($e);
+    return $entries;
+}
+
+/* ------------------------------------------------------------------ */
+/* Browsing the server's folders (choosing what to back up)            */
+/* ------------------------------------------------------------------ */
+
+/** Top-level folders that can be browsed: user shares, Unassigned Devices disks and remotes. */
+function plk_browse_roots(): array
+{
+    return [PLK_MNT . '/user', PLK_MNT . '/disks', PLK_MNT . '/remotes'];
+}
+
+/** Lists a directory under one of plk_browse_roots(), with backup coverage. */
+function plk_fs_ls(string $dir, int $limit = 2000): array
+{
+    $dir = plk_clean_path($dir);
+    $allowed = false;
+    foreach (plk_browse_roots() as $root) {
+        if ($dir !== $root && strpos($dir, $root . '/') !== 0) continue;
+        // No escaping the root through a symlink.
+        $realRoot = realpath($root);
+        $real = realpath($dir);
+        $allowed = $realRoot !== false && $real !== false && ($real === $realRoot || strpos($real, $realRoot . '/') === 0);
+        break;
+    }
+    if (!$allowed) throw new RuntimeException("path not allowed: $dir");
+    if (!is_dir($dir)) throw new RuntimeException("not a directory: $dir");
+    $names = @scandir($dir);
+    if ($names === false) throw new RuntimeException("cannot read $dir");
+    $names = array_values(array_diff($names, ['.', '..']));
+    $entries = [];
+    foreach ($names as $n) {
+        $p = "$dir/$n";
+        $st = @lstat($p);
+        $link = is_link($p);
+        $isDir = !$link && is_dir($p);
+        $entries[] = ['name' => $n, 'dir' => $isDir, 'link' => $link,
+            'size' => $isDir || !$st ? null : $st['size'], 'mtime' => $st ? $st['mtime'] : 0];
+    }
+    usort($entries, fn($a, $b) => ($b['dir'] <=> $a['dir']) ?: strnatcasecmp($a['name'], $b['name']));
+    $total = count($entries);
+    $entries = array_slice($entries, 0, $limit);
+    return ['path' => $dir, 'entries' => plk_coverage($dir, $entries), 'total' => $total, 'truncated' => $total > $limit];
 }
 
 /* ------------------------------------------------------------------ */

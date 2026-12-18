@@ -30,7 +30,13 @@ eq('settings port clamp', $s['ui_port'], 1024);
 eq('settings vm timeout clamp', $s['vm_shutdown_timeout'], 30);
 eq('settings concurrency clamp', $s['concurrency'], 0);
 eq('settings log clamp', $s['log_retention'], 1);
-eq('cachedir array stopped', plk_cachedir(), '/tmp/plakar-cache');
+eq('array started', plk_array_started(), true);
+eq('cachedir array started', plk_cachedir(), '/mnt/cache/plk'); // not under PLK_MNT in tests
+plk_save_settings(['cachedir' => PLK_MNT . '/cache/plk']);
+eq('cachedir on array, started', plk_cachedir(), PLK_MNT . '/cache/plk');
+file_put_contents(PLK_EMHTTP_VAR, 'mdState="STOPPED"');
+eq('cachedir on array, stopped', plk_cachedir(), '/tmp/plakar-cache');
+file_put_contents(PLK_EMHTTP_VAR, 'mdState="STARTED"');
 plk_save_settings(['cachedir' => $T . '/cache']);
 eq('cachedir outside /mnt', plk_cachedir(), $T . '/cache');
 
@@ -167,6 +173,66 @@ ok('kloset key removed', !file_exists(plk_key_file('K9')));
 ok('shares array', is_array(plk_shares()));
 eq('vms without libvirt', plk_vms(), []);
 ok('system paths filtered', is_array(plk_system_paths()));
+
+// exclusions: reference cases from kloset's rule_test.go, expected results computed with real git
+// (kloset asserts go-git == git on these cases)
+$bad = [];
+foreach (json_decode(file_get_contents(__DIR__ . '/ignore_cases.json'), true) as $c) {
+    if (plk_ignore_excluded(plk_ignore_rules([$c['pattern']]), $c['path'], $c['isDir']) !== $c['excluded']) $bad[] = $c['pattern'] . ' ~ ' . $c['path'];
+}
+eq('ignore: kloset/git reference cases', $bad, []);
+$r = plk_ignore_rules(['*.log', '!keep.log']);
+eq('ignore last rule wins', [plk_ignore_excluded($r, '/a/x.log', false), plk_ignore_excluded($r, '/a/keep.log', false)], [true, false]);
+eq('ignore CRLF + escaped hash', [plk_ignore_excluded(plk_ignore_rules(["*.tmp\r"]), '/a.tmp', false), plk_ignore_excluded(plk_ignore_rules(['\#x']), '/d/#x', false)], [true, true]);
+eq('ignore comment', plk_ignore_rules(['# c', '', '   ']), []);
+// Gotcha documented in the README: a pattern with a slash is anchored at /
+eq('ignore relative path is anchored at /', plk_ignore_excluded(plk_ignore_rules(['appdata/plex']), '/mnt/user/appdata/plex', true), false);
+eq('ignore absolute path', plk_ignore_excluded(plk_ignore_rules(['/mnt/user/appdata/plex']), '/mnt/user/appdata/plex/x', false), true);
+eq('ignore dir-only name', [plk_ignore_excluded(plk_ignore_rules(['Cache/']), '/a/Cache', true), plk_ignore_excluded(plk_ignore_rules(['Cache/']), '/a/Cache', false)], [true, false]);
+eq('job ignore lines = runner', plk_job_ignore_lines(['excludes' => " *.tmp \n# c\n\nCache/\r\n"]), ['*.tmp', 'Cache/']);
+$r = plk_ignore_rules(['Cache/', '!Cache/keep']);
+eq('skips: inside excluded dir even if re-included', plk_ignore_skips($r, '/a', '/a/Cache/keep', false), true);
+eq('skips: root excluded', plk_ignore_skips(plk_ignore_rules(['/a']), '/a', '/a/x', false), true);
+eq('skips: not excluded', plk_ignore_skips($r, '/a', '/a/b/c', false), false);
+
+// coverage + folder listing (fake /mnt from run.sh)
+$U = PLK_MNT . '/user';
+$t = time();
+$jobs = [
+    ['id' => 'A', 'name' => 'Apps', 'excludes' => "Cache/\n", 'sources' => [['type' => 'share', 'value' => 'appdata', 'name' => 'share-appdata']]],
+    ['id' => 'P', 'name' => 'Photos', 'excludes' => '', 'sources' => [['type' => 'path', 'value' => "$U/photos/2024", 'name' => 'path-2024']]],
+];
+plk_save_jobs($jobs);
+@mkdir(PLK_CFG . '/state', 0700, true);
+plk_write_json(PLK_CFG . '/state/A.json', ['status' => 'warning', 'last_run' => $t, 'sources' => ['share-appdata' => ['last_ok' => $t + 100]]]);
+$ls = plk_fs_ls($U);
+$cov = array_column(array_map(fn($e) => ['n' => $e['name'], 's' => $e['cov']['state']], $ls['entries']), 's', 'n');
+eq('fs_ls shares', array_keys($cov), ['appdata', 'media', 'photos']);
+eq('cov share backed up', $cov['appdata'], 'ok');
+eq('cov share containing a never-run source', $cov['photos'], 'partial');
+eq('cov share not covered', $cov['media'], 'none');
+eq('cov details', $ls['entries'][0]['cov']['jobs'], [['job' => 'A', 'name' => 'Apps', 'state' => 'ok', 'last_ok' => $t + 100]]);
+$cov = array_column(array_map(fn($e) => ['n' => $e['name'], 's' => $e['cov']['state']], plk_fs_ls("$U/appdata/plex")['entries']), 's', 'n');
+eq('cov excluded dir', $cov['Cache'], 'excluded');
+eq('cov file backed up', $cov['Preferences.xml'], 'ok');
+eq('cov inside excluded dir', plk_fs_ls("$U/appdata/plex/Cache")['entries'][0]['cov']['state'], 'excluded');
+eq('cov planned (never run)', array_column(plk_fs_ls("$U/photos")['entries'], 'cov', 'name')['2024']['state'], 'planned');
+eq('cov planned inside', plk_fs_ls("$U/photos/2024")['entries'][0]['cov']['state'], 'planned');
+plk_write_json(PLK_CFG . '/state/A.json', ['status' => 'ok', 'last_run' => $t - 100]); // old state format, file is newer
+eq('cov changed since backup (old state format)', array_column(plk_fs_ls("$U/appdata/plex")['entries'], 'cov', 'name')['Preferences.xml']['state'], 'changed');
+eq('cov failed run is not backed up', plk_coverage($U, [['name' => 'appdata', 'dir' => true]], [['id' => 'Z', 'name' => 'Z', 'sources' => [['type' => 'share', 'value' => 'appdata', 'name' => 's']]]])[0]['cov']['state'], 'planned');
+eq('fs_ls UD disk', array_column(plk_fs_ls(PLK_MNT . '/disks')['entries'], 'name'), ['usb1']);
+eq('fs_ls file sizes', array_column(plk_fs_ls("$U/photos/2024")['entries'], 'size'), [2]);
+eq('fs_ls empty', plk_fs_ls("$U/media/empty")['entries'], []);
+foreach (['/etc', PLK_MNT, PLK_MNT . '/user/../../cfg', PLK_MNT . '/userx', 'relative'] as $p) {
+    try { plk_fs_ls($p); ok("fs_ls refuses $p", false); } catch (RuntimeException $e) { ok("fs_ls refuses $p", true); }
+}
+symlink(PLK_CFG, "$U/media/escape");
+try { plk_fs_ls("$U/media/escape"); ok('fs_ls refuses symlink escape', false); } catch (RuntimeException $e) { ok('fs_ls refuses symlink escape', strpos($e->getMessage(), 'not allowed') !== false); }
+$e = array_column(plk_fs_ls("$U/media")['entries'], null, 'name')['escape'];
+eq('fs_ls symlink shown as link, not dir', [$e['link'], $e['dir']], [true, false]);
+unlink("$U/media/escape");
+eq('shares from cfg + dirs', array_column(plk_shares(), 'comment', 'name')['photos'] ?? null, 'Family photos');
 
 echo "\n$n tests, $fails failures\n";
 exit($fails ? 1 : 0);

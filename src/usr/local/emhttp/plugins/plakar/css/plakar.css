@@ -144,3 +144,25 @@
   .plk-label { flex-basis: auto; padding-top: 0; }
   .plk-table { display: block; overflow-x: auto; }
 }
+
+/* Folder tree (job form) */
+.plk-tree-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 4px 0 8px; }
+.plk-tree { max-height: 420px; overflow: auto; border: 1px solid var(--plk-line); border-radius: 4px; padding: 4px 0; }
+.plk-tree-group + .plk-tree-group { border-top: 1px solid var(--plk-line); margin-top: 4px; padding-top: 4px; }
+.plk-tree-title { padding: 4px 8px; font-weight: 600; }
+.plk-tree-title code { font-weight: normal; opacity: .7; }
+.plk-node-row { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 0; line-height: 1.5; white-space: nowrap; }
+.plk-node-row:hover { background: var(--plk-soft); }
+.plk-node.selected > .plk-node-row { background: rgba(229, 96, 47, .10); }
+.plk-node-row input { margin: 0; }
+.plk-tw { display: inline-block; width: 14px; text-align: center; cursor: pointer; color: inherit; text-decoration: none; }
+.plk-node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plk-node-name.plk-dir { cursor: pointer; }
+.plk-cov { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 9px; font-size: .85em; white-space: nowrap; background: var(--plk-soft); }
+.plk-cov-ok { color: var(--plk-ok); background: rgba(58, 165, 93, .14); }
+.plk-cov-changed { color: var(--plk-warn); background: rgba(224, 160, 0, .14); }
+.plk-cov-planned { color: var(--plk-run); background: rgba(47, 134, 214, .14); }
+.plk-cov-partial { color: var(--plk-ok); }
+.plk-cov-excluded { opacity: .65; }
+.plk-tree-sel { margin-top: 8px; line-height: 2; }
+.plk-tree-sel .plk-x { font-size: 1.3rem; margin-left: 2px; }

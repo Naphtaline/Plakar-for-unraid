@@ -1,0 +1,422 @@
+[
+{
+"pattern": "doc/frotz/",
+"path": "doc/frotz/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "doc/frotz/",
+"path": "a/doc/frotz/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "frotz/",
+"path": "frotz/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "frotz/",
+"path": "a/doc/frotz/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "hello.*",
+"path": "hello.c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "hello.*",
+"path": "hello.c/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "hello.*",
+"path": "hello.c/foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "hello.*",
+"path": "src/hello.c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "hello.*",
+"path": "src/hello.c/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "hello.*",
+"path": "src/hello.c/foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "/hello.*",
+"path": "hello.c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "/hello.*",
+"path": "hello.c/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "/hello.*",
+"path": "hello.c/foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "/hello.*",
+"path": "src/hello.c",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "/hello.*",
+"path": "src/hello.c/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "/hello.*",
+"path": "src/hello.c/foo",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "foo/",
+"path": "foo/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "foo/",
+"path": "bar/foo/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "foo/",
+"path": "foo",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "foo/",
+"path": "bar/foo",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "foo/*",
+"path": "foo/test.json",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "foo/*",
+"path": "foo/bar/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "foo/*",
+"path": "foo/bar/hello.c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "foo/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "foo/bar",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "foo/bar/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "baz/foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "baz/foo/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "baz",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "**/foo",
+"path": "baz/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "**/foo",
+"path": "baz/foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "baz/foo/bar",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "baz/foo/bar/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo",
+"path": "baz/foo/bar/hello.c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo/bar",
+"path": "foo",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "**/foo/bar",
+"path": "foo/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "**/foo/bar",
+"path": "foo/bar",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo/bar",
+"path": "foo/bar/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo/bar",
+"path": "foo/bar/baz",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo/bar",
+"path": "baz/foo",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "**/foo/bar",
+"path": "baz/foo/bar",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo/bar",
+"path": "baz/foo/bar/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/foo/bar",
+"path": "baz/foo/bar/hello.c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "abc/**",
+"path": "abc/foo",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "abc/**",
+"path": "abc/foo/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "abc/**",
+"path": "abc/foo/bar",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "abc/**",
+"path": "d/abc",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "abc/**",
+"path": "d/abc/foo",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "abc/**",
+"path": "d/abc/foo/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "abc/**",
+"path": "d/abc/foo/bar",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "a/**/b",
+"path": "a/b",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "a/b/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "a/x/b",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "a/x/b/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "a/x/y/b",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "a/x/y/b/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "a/b/c",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "a/**/b",
+"path": "d/a/b",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "a/**/b",
+"path": "d/a/b/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "a/**/b",
+"path": "d/a/x/b",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "a/**/b",
+"path": "d/a/x/b/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "a/**/b",
+"path": "d/a/x/y/b",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "a/**/b",
+"path": "d/a/x/y/b/",
+"isDir": false,
+"excluded": false
+},
+{
+"pattern": "**/a/**/b",
+"path": "d/a/b",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/a/**/b",
+"path": "d/a/b/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/a/**/b",
+"path": "d/a/x/b",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/a/**/b",
+"path": "d/a/x/b/",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/a/**/b",
+"path": "d/a/x/y/b",
+"isDir": false,
+"excluded": true
+},
+{
+"pattern": "**/a/**/b",
+"path": "d/a/x/y/b/",
+"isDir": false,
+"excluded": true
+}
+]

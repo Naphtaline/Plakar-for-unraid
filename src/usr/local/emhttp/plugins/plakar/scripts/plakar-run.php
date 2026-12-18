@@ -295,10 +295,7 @@ function backup_path(array $k, array $job, array $src, string $path): int
         '-name', $src['name'],
         '-tag', 'unraid,' . $src['type'],
     ]);
-    foreach (preg_split('/\r?\n/', (string)($job['excludes'] ?? '')) as $pat) {
-        $pat = trim($pat);
-        if ($pat !== '' && $pat[0] !== '#') array_push($argv, '-ignore', $pat);
-    }
+    foreach (plk_job_ignore_lines($job) as $pat) array_push($argv, '-ignore', $pat);
     if (!empty($job['check'])) $argv[] = '-check';
     $argv[] = $path;
     return run($argv);
@@ -352,9 +349,9 @@ function run_job(string $jobid, ?string $tid): int
         if (!$k) throw new RuntimeException('kloset not found: ' . ($job['kloset'] ?? '?'));
 
         // The cache does not count: plk_cachedir() falls back to /tmp while the array is stopped.
-        $needsArray = $k['type'] === 'fs' && strpos($k['path'] ?? '', '/mnt/') === 0;
+        $needsArray = $k['type'] === 'fs' && strpos($k['path'] ?? '', PLK_MNT . '/') === 0;
         foreach ($job['sources'] ?? [] as $s) {
-            $onArray = in_array($s['type'], ['share', 'vm'], true) || strpos($s['value'], '/mnt/') === 0;
+            $onArray = in_array($s['type'], ['share', 'vm'], true) || strpos($s['value'], PLK_MNT . '/') === 0;
             $needsArray = $needsArray || $onArray;
         }
         if ($needsArray && !plk_array_started()) throw new RuntimeException('the array is not started');
@@ -384,7 +381,7 @@ function run_job(string $jobid, ?string $tid): int
             try {
                 switch ($src['type']) {
                     case 'share':
-                        $path = '/mnt/user/' . $src['value'];
+                        $path = plk_share_path($src['value']);
                         if (!is_dir($path)) throw new RuntimeException("share not found: $path");
                         $code = backup_path($k, $job, $src, $path);
                         break;
@@ -419,7 +416,7 @@ function run_job(string $jobid, ?string $tid): int
             } else {
                 logline("   ✘ failed: $err");
             }
-            $results[] = ['source' => $label, 'ok' => $code === 0, 'error' => $err];
+            $results[] = ['source' => $label, 'name' => $src['name'], 'ok' => $code === 0, 'error' => $err, 'started' => $t0];
         }
     } catch (Throwable $e) {
         $fatal = $e->getMessage();
@@ -437,9 +434,19 @@ function run_job(string $jobid, ?string $tid): int
     $summary = $fatal ?? ($okCount . ' source(s) backed up' . ($failed ? ", $failed failed" : ''));
     logline("End: $status - $summary - duration {$duration} s");
 
+    // Per-source history: a failed run must not hide an earlier successful backup.
+    $prev = plk_job_state($jobid);
+    $sources = $prev['sources'] ?? [];
+    if (!isset($prev['sources']) && ($prev['status'] ?? '') === 'ok') {
+        foreach ($job['sources'] ?? [] as $s) $sources[$s['name']] = ['last_ok' => (int)$prev['last_run']];
+    }
+    foreach ($results as $r) {
+        $sources[$r['name']]['last_run'] = $r['started'];
+        if ($r['ok']) $sources[$r['name']]['last_ok'] = $r['started'];
+    }
     plk_write_json(PLK_CFG . "/state/$jobid.json", [
         'last_run' => $start, 'duration' => $duration, 'status' => $status,
-        'message' => $summary, 'results' => $results, 'task' => $tid,
+        'message' => $summary, 'results' => $results, 'task' => $tid, 'sources' => $sources,
     ]);
     @mkdir(PLK_CFG . '/logs', 0700, true);
     @copy($LOG, PLK_CFG . "/logs/$jobid.log");

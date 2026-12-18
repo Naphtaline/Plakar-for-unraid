@@ -461,6 +461,142 @@
     el.innerHTML = html + '</div>';
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Folder tree: what to back up, and what is already backed up         */
+  /* ------------------------------------------------------------------ */
+
+  const COV = {
+    ok: ['fa-check-circle', 'Backed up'],
+    changed: ['fa-pencil-square-o', 'Changed since backup'],
+    planned: ['fa-clock-o', 'Not backed up yet'],
+    partial: ['fa-adjust', 'Partly included'],
+    excluded: ['fa-ban', 'Excluded'],
+  };
+  const COV_JOB = {
+    ok: 'backed up', changed: 'modified since its last backup', planned: 'selected, not backed up yet',
+    partial: 'contains folders or files it backs up', excluded: 'excluded by an exclusion pattern',
+  };
+
+  function fmtSize(n) {
+    const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + ' ' + u[i];
+  }
+
+  function covBadge(cov) {
+    if (!cov || cov.state === 'none') return '';
+    const c = COV[cov.state];
+    const tip = cov.jobs.map(j => j.name + ': ' + COV_JOB[j.state] +
+      (j.last_ok && (j.state === 'ok' || j.state === 'changed') ? ' (' + fmtDate(j.last_ok) + ')' : '')).join('\n');
+    return '<span class="plk-cov plk-cov-' + cov.state + '" title="' + esc(tip) + '"><i class="fa ' + c[0] + '"></i> ' + c[1] + '</span>';
+  }
+
+  /**
+   * Lazy-loaded tree of shares (and Unassigned Devices) with checkboxes.
+   * Checking a folder selects it with everything inside; badges show what saved jobs
+   * already back up. Returns {html, mount(body), selected()}.
+   */
+  function makeTree(src, initial) {
+    const sel = new Set(initial);
+    const roots = src.roots || [];
+    const comments = {};
+    src.shares.forEach(s => { comments[src.share_root + '/' + s.name] = s.comment; });
+    const under = (p, a) => p.startsWith(a + '/');
+    const ancestorSelected = p => [...sel].some(a => under(p, a));
+    const descendantSelected = p => [...sel].some(d => under(d, p));
+    const inRoots = p => roots.some(r => under(p, r.path));
+    const label = p => under(p, src.share_root) ? p.slice(src.share_root.length + 1) : p;
+    const pad = depth => 'padding-left:' + (depth * 18 + 4) + 'px';
+    let box = null;
+
+    const legend = '<div class="plk-tree-legend">' +
+      Object.keys(COV).map(k => '<span class="plk-cov plk-cov-' + k + '"><i class="fa ' + COV[k][0] + '"></i> ' + COV[k][1] + '</span>').join('') +
+      '<span class="plk-muted plk-small">No badge: not backed up by any job. Hover a badge for details.</span></div>';
+    const groups = roots.length
+      ? roots.map(r => '<div class="plk-tree-group"><div class="plk-tree-title"><i class="fa fa-hdd-o"></i> ' + esc(r.label) + ' <code>' + esc(r.path) + '</code></div>' +
+          '<div class="plk-children" data-root="' + esc(r.path) + '"></div></div>').join('')
+      : '<p class="plk-muted">No share to browse (array stopped?).</p>';
+    const html = '<div id="plk-tree" class="plk-tree-wrap">' + legend + '<div class="plk-tree">' + groups + '</div><div class="plk-tree-sel"></div></div>';
+
+    function nodeHtml(e, parent, depth) {
+      const path = parent + '/' + e.name;
+      return '<div class="plk-node" data-path="' + esc(path) + '" data-depth="' + depth + '">' +
+        '<div class="plk-node-row" style="' + pad(depth) + '">' +
+        (e.dir ? '<a class="plk-tw" title="Expand"><i class="fa fa-caret-right"></i></a>' : '<span class="plk-tw"></span>') +
+        '<input type="checkbox" class="plk-sel">' +
+        '<span class="plk-node-name' + (e.dir ? ' plk-dir' : '') + '"><i class="fa ' + (e.dir ? 'fa-folder' : e.link ? 'fa-link' : 'fa-file-o') + '"></i> ' + esc(e.name) +
+        (comments[path] ? ' <span class="plk-muted">— ' + esc(comments[path]) + '</span>' : '') +
+        (!e.dir && e.size != null ? ' <span class="plk-muted plk-small">' + fmtSize(e.size) + '</span>' : '') + '</span>' +
+        covBadge(e.cov) + '</div>' +
+        (e.dir ? '<div class="plk-children" hidden></div>' : '') + '</div>';
+    }
+
+    async function loadInto(container, path, depth) {
+      const msg = (cls, text) => '<div class="plk-small ' + cls + '" style="padding-left:' + (depth * 18 + 26) + 'px">' + text + '</div>';
+      container.innerHTML = msg('plk-muted', '<i class="fa fa-spinner fa-spin"></i> Loading...');
+      try {
+        const r = await api('fs_ls', { path });
+        container.innerHTML = (r.entries.length ? r.entries.map(e => nodeHtml(e, path, depth)).join('') : msg('plk-muted', 'Empty folder')) +
+          (r.truncated ? msg('plk-muted', 'Showing the first ' + r.entries.length + ' of ' + r.total + ' items.') : '');
+        container.dataset.loaded = '1';
+      } catch (e) {
+        container.innerHTML = msg('plk-red', esc(e.message));
+      }
+      refresh();
+    }
+
+    function refresh() {
+      if (!box) return;
+      $$('.plk-node', box).forEach(n => {
+        const p = n.dataset.path;
+        const cb = n.querySelector(':scope > .plk-node-row .plk-sel');
+        const anc = ancestorSelected(p);
+        cb.checked = anc || sel.has(p);
+        cb.disabled = anc;
+        cb.indeterminate = !cb.checked && descendantSelected(p);
+        n.classList.toggle('selected', cb.checked);
+      });
+      const list = [...sel].sort();
+      $('.plk-tree-sel', box).innerHTML = list.length
+        ? '<b>Selected:</b> ' + list.map(p => '<span class="plk-chip' + (inRoots(p) ? '' : ' plk-red') + '" title="' + esc(inRoots(p) ? p : p + ' (outside the browsable folders, kept as is)') + '">' +
+            '<i class="fa fa-folder"></i> ' + esc(label(p)) + ' <a class="plk-x" data-unsel="' + esc(p) + '" title="Remove">&times;</a></span>').join('')
+        : '<span class="plk-muted">Nothing selected: tick shares, folders or files above.</span>';
+    }
+
+    function toggle(node) {
+      const ch = node.querySelector(':scope > .plk-children');
+      if (!ch) return;
+      ch.hidden = !ch.hidden;
+      node.querySelector(':scope > .plk-node-row .plk-tw i').className = 'fa ' + (ch.hidden ? 'fa-caret-right' : 'fa-caret-down');
+      if (!ch.hidden && !ch.dataset.loaded) loadInto(ch, node.dataset.path, +node.dataset.depth + 1);
+    }
+
+    function mount(body) {
+      box = $('#plk-tree', body);
+      box.addEventListener('click', e => {
+        const un = e.target.closest('[data-unsel]');
+        if (un) { sel.delete(un.dataset.unsel); refresh(); return; }
+        if (e.target.closest('.plk-tw, .plk-node-name.plk-dir')) toggle(e.target.closest('.plk-node'));
+      });
+      box.addEventListener('change', e => {
+        if (!e.target.classList.contains('plk-sel')) return;
+        const p = e.target.closest('.plk-node').dataset.path;
+        if (e.target.checked) {
+          [...sel].forEach(d => { if (under(d, p)) sel.delete(d); });
+          sel.add(p);
+        } else {
+          sel.delete(p);
+        }
+        refresh();
+      });
+      $$('[data-root]', box).forEach(c => loadInto(c, c.dataset.root, 0));
+      refresh();
+    }
+
+    return { html, mount, selected: () => [...sel] };
+  }
+
   async function jobForm(job) {
     const src = await loadSources(true);
     const isNew = !job;
@@ -475,17 +611,15 @@
     const ret = job.retention || {};
     const sel = (v, cur) => String(v) === String(cur) ? ' selected' : '';
 
-    const shares = src.shares.length
-      ? src.shares.map(s => '<label class="plk-check"><input type="checkbox" data-src="share" value="' + esc(s.name) + '"' + (has('share', s.name) ? ' checked' : '') + '> <i class="fa fa-folder"></i> ' + esc(s.name) + (s.comment ? ' <span class="plk-muted">— ' + esc(s.comment) + '</span>' : '') + '</label>').join('')
-      : '<p class="plk-muted">No share found (array stopped?).</p>';
     const vms = src.vms.length
       ? src.vms.map(v => '<label class="plk-check"><input type="checkbox" data-src="vm" value="' + esc(v.name) + '"' + (has('vm', v.name) ? ' checked' : '') + '> <i class="fa fa-desktop"></i> ' + esc(v.name) + ' <span class="plk-muted">(' + esc(v.state) + ')</span></label>').join('')
       : '<p class="plk-muted">No VM found (VM service stopped?).</p>';
     const sys = src.system.map(p => '<label class="plk-check"><input type="checkbox" data-src="system" value="' + esc(p.path) + '"' + (has('system', p.path) ? ' checked' : '') + '> <i class="fa fa-hdd-o"></i> ' + esc(p.label) + ' <code>' + esc(p.path) + '</code></label>').join('');
-    // Orphaned sources (share/VM that no longer exists) stay visible
-    const known = new Set([].concat(src.shares.map(s => 'share:' + s.name), src.vms.map(v => 'vm:' + v.name), src.system.map(p => 'system:' + p.path)));
-    const orphans = job.sources.filter(s => s.type !== 'path' && !known.has(s.type + ':' + s.value));
-    const paths = job.sources.filter(s => s.type === 'path').map(s => s.value);
+    // Orphaned VM / system sources (no longer present) stay visible
+    const known = new Set([].concat(src.vms.map(v => 'vm:' + v.name), src.system.map(p => 'system:' + p.path)));
+    const orphans = job.sources.filter(s => (s.type === 'vm' || s.type === 'system') && !known.has(s.type + ':' + s.value));
+    // Shares and folders picked in the tree
+    const tree = makeTree(src, job.sources.filter(s => s.type === 'share' || s.type === 'path').map(s => s.type === 'share' ? src.share_root + '/' + s.value : s.value));
 
     const body =
       '<form class="plk-form" id="plk-jform" onsubmit="return false">' +
@@ -493,7 +627,7 @@
       row('Name', '<input name="name" required value="' + esc(job.name || '') + '" placeholder="e.g. Nightly">') +
       row('Kloset', '<select name="kloset">' + S.state.klosets.map(k => '<option value="' + esc(k.id) + '"' + sel(k.id, job.kloset) + '>' + esc(k.name) + '</option>').join('') + '</select>') +
       '</div>' +
-      '<fieldset><legend><i class="fa fa-folder"></i> Shares</legend><div class="plk-checks">' + shares + '</div></fieldset>' +
+      '<fieldset><legend><i class="fa fa-folder"></i> Shares &amp; folders</legend>' + tree.html + '</fieldset>' +
       '<fieldset><legend><i class="fa fa-desktop"></i> Virtual machines</legend><div class="plk-checks">' + vms + '</div>' +
       '<div class="plk-vmopts"><label>Method <select name="vm_mode">' +
         '<option value="stop"' + sel('stop', job.vm_mode) + '>Stop the VM during the backup (recommended)</option>' +
@@ -503,9 +637,7 @@
       '<label><input type="checkbox" name="vm_quiesce"' + (job.vm_quiesce ? ' checked' : '') + '> Freeze guest filesystems (qemu-guest-agent, snapshot mode)</label>' +
       '</div><small>Each VM\'s XML definition, NVRAM (UEFI) and disks are backed up together. A VM stopped by the backup is started again afterwards.</small></fieldset>' +
       '<fieldset><legend><i class="fa fa-hdd-o"></i> System</legend><div class="plk-checks">' + sys + '</div></fieldset>' +
-      '<fieldset><legend><i class="fa fa-folder-open"></i> Other paths</legend><div id="plk-paths"></div><button type="button" id="plk-addpath"><i class="fa fa-plus"></i> Add a path</button>' +
-      (orphans.length ? '<div class="plk-checks">' + orphans.map(s => '<label class="plk-check plk-red"><input type="checkbox" data-src="' + esc(s.type) + '" value="' + esc(s.value) + '" checked> ' + esc(SRC_LABEL[s.type]) + ' not found: ' + esc(s.value) + '</label>').join('') + '</div>' : '') +
-      '</fieldset>' +
+      (orphans.length ? '<fieldset><legend><i class="fa fa-exclamation-triangle"></i> Missing sources</legend><div class="plk-checks">' + orphans.map(s => '<label class="plk-check plk-red"><input type="checkbox" data-src="' + esc(s.type) + '" value="' + esc(s.value) + '" checked> ' + esc(SRC_LABEL[s.type]) + ' not found: ' + esc(s.value) + '</label>').join('') + '</div></fieldset>' : '') +
       '<fieldset><legend><i class="fa fa-ban"></i> Exclusions</legend><textarea name="excludes" rows="3" placeholder="gitignore patterns, one per line. e.g. *.tmp\n/mnt/user/appdata/plex/Library/Application Support/Plex Media Server/Cache">' + esc(job.excludes || '') + '</textarea></fieldset>' +
       '<fieldset><legend><i class="fa fa-clock-o"></i> Schedule</legend><div class="plk-grid2">' +
       row('Frequency', '<select name="schedule.mode" id="plk-smode">' +
@@ -528,7 +660,7 @@
           const form = $('#plk-jform');
           const f = formData(form);
           f.sources = $$('[data-src]', form).filter(c => c.checked).map(c => ({ type: c.dataset.src, value: c.value }));
-          $$('.plk-pathrow input', form).forEach(i => { if (i.value.trim()) f.sources.push({ type: 'path', value: i.value.trim() }); });
+          tree.selected().forEach(p => f.sources.push({ type: 'path', value: p }));
           if (!isNew) f.id = job.id;
           const r = await api('job_save', { job: f });
           flash(r.message, 'ok');
@@ -538,16 +670,7 @@
     ], {
       wide: true,
       onOpen: body => {
-        const addPath = v => {
-          const d = document.createElement('div');
-          d.className = 'plk-pathrow';
-          d.innerHTML = '<input value="' + esc(v || '') + '" placeholder="/mnt/disk1/folder" data-pickroot="/mnt" data-pickfolders="true"><button type="button" title="Remove"><i class="fa fa-times"></i></button>';
-          d.querySelector('button').onclick = () => d.remove();
-          $('#plk-paths', body).appendChild(d);
-          attachPicker(d.querySelector('input'));
-        };
-        paths.forEach(addPath);
-        $('#plk-addpath', body).onclick = () => addPath('');
+        tree.mount(body);
         const upd = () => {
           const m = $('#plk-smode', body).value;
           $$('[data-sm]', body).forEach(d => { d.hidden = !d.dataset.sm.split(' ').includes(m); });

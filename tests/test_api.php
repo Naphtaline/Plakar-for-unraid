@@ -195,5 +195,50 @@ ok('state hides secrets', !array_key_exists('s3_secret_key', $pub) && $pub['has_
 $leftover = procs("$T/bin/plakar");
 ok('no leftover processes', !$leftover, implode("\n", $leftover));
 
+// --- folder tree: source normalization, per-source history, fs_ls
+$U = PLK_MNT . '/user';
+$src = api('sources')['data'];
+eq('sources share_root', $src['share_root'], $U);
+eq('sources roots', array_column($src['roots'], 'label'), ['Shares', 'Unassigned devices']);
+$r = api('job_save', ['job' => ['name' => 'Tree', 'kloset' => 'NAS-Local', 'sources' => [
+    ['type' => 'path', 'value' => "$U/photos"],             // whole share picked in the tree -> share
+    ['type' => 'path', 'value' => "$U/photos/2024"],        // inside photos -> dropped
+    ['type' => 'path', 'value' => "$U/appdata/plex/Preferences.xml"],
+    ['type' => 'system', 'value' => "$U/photos"],           // same folder as the share -> dropped
+    ['type' => 'path', 'value' => PLK_MNT . '/disks/usb1/dump'],
+]]]);
+ok('tree job saved', $r['ok'], json_encode($r));
+$tree = array_values(array_filter(api('state')['data']['jobs'], fn($j) => $j['id'] === 'Tree'))[0] ?? ['sources' => []];
+eq('tree job sources', array_map(fn($s) => [$s['type'], $s['value']], $tree['sources']),
+   [['share', 'photos'], ['path', "$U/appdata/plex/Preferences.xml"], ['path', PLK_MNT . '/disks/usb1/dump']]);
+$r = api('fs_ls', ['path' => $U]);
+eq('fs_ls api', array_column($r['data']['entries'] ?? [], 'cov', 'name')['photos']['state'] ?? null, 'planned');
+eq('fs_ls api refuses', api('fs_ls', ['path' => '/etc'])['error'], 'path not allowed: /etc');
+// Run it: per-source success recorded; a later failure keeps the earlier success date
+$t = wait_task(api('job_run', ['id' => 'Tree'])['data']['task'], 60);
+eq('tree job ran', $t['task']['status'], 'ok');
+$st = json_decode(file_get_contents("$CFG/state/Tree.json"), true);
+eq('per-source history', count(array_filter($st['sources'], fn($s) => isset($s['last_ok']))), 3);
+$okAt = $st['sources']['share-photos']['last_ok'];
+eq('fs_ls after run', api('fs_ls', ['path' => $U])['data']['entries'][2]['cov']['state'] ?? null, 'ok');
+sleep(1);
+touch("$T/ctl/backup_fail");
+$t = wait_task(api('job_run', ['id' => 'Tree'])['data']['task'], 60);
+unlink("$T/ctl/backup_fail");
+eq('tree job failed run', $t['task']['status'], 'error');
+$st = json_decode(file_get_contents("$CFG/state/Tree.json"), true);
+eq('failure keeps last_ok', $st['sources']['share-photos']['last_ok'], $okAt);
+ok('failure updates last_run', $st['sources']['share-photos']['last_run'] > $okAt);
+eq('still shown as backed up', api('fs_ls', ['path' => $U])['data']['entries'][2]['cov']['state'] ?? null, 'ok');
+api('job_delete', ['id' => 'Tree']);
+// Two long paths sharing their first 60 characters keep distinct snapshot names
+$long = PLK_MNT . '/disks/usb1/' . str_repeat('very-long-folder-name/', 4);
+$r = api('job_save', ['job' => ['name' => 'Long', 'kloset' => 'NAS-Local', 'sources' => [
+    ['type' => 'path', 'value' => $long . 'one'], ['type' => 'path', 'value' => $long . 'two'], ['type' => 'path', 'value' => $long . 'one']]]]);
+$lj = array_values(array_filter(api('state')['data']['jobs'], fn($j) => $j['id'] === 'Long'))[0] ?? ['sources' => []];
+eq('long paths both kept', array_map(fn($s) => basename($s['value']), $lj['sources']), ['one', 'two']);
+ok('long paths distinct names', count(array_unique(array_column($lj['sources'], 'name'))) === 2);
+api('job_delete', ['id' => 'Long']);
+
 echo "\n$n tests, $fails failures\n";
 exit($fails ? 1 : 0);

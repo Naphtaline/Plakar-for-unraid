@@ -15,9 +15,16 @@ command -v php >/dev/null || { echo "php-cli is required"; exit 2; }
 run_suite() {
   local suite="$1" root
   root="$(mktemp -d "${TMPDIR:-/tmp}/plakar-plugin-test.XXXXXX")"
-  mkdir -p "$root"/{bin,cfg,run,ini,ctl,restore,src/data/sub}
+  mkdir -p "$root"/{bin,cfg,run,ini,ctl,restore,src/data/sub,shares}
+  # A fake /mnt: user shares and an Unassigned Devices disk, for the folder tree.
+  mkdir -p "$root"/mnt/user/{appdata/plex/Cache,appdata/nginx,photos/2023,photos/2024,media/empty} "$root"/mnt/disks/usb1/dump
+  echo x > "$root/mnt/user/appdata/plex/Preferences.xml"
+  echo x > "$root/mnt/user/appdata/plex/Cache/blob"
+  echo x > "$root/mnt/user/photos/2024/img.jpg"
+  echo 'shareComment="Family photos"' > "$root/shares/photos.cfg"
   install -m 0755 "$TESTS/fake-plakar" "$root/bin/plakar"
   echo hello > "$root/src/data/a.txt"
+  echo 'mdState="STARTED"' > "$root/var.ini"
   cat > "$root/bootstrap.php" <<EOF
 <?php
 define('PLK_TEST_ROOT', '$root');
@@ -26,6 +33,9 @@ define('PLK_CFG', '$root/cfg');
 define('PLK_BIN', '$root/bin/plakar');
 define('PLK_RUN', '$root/run');
 define('PLK_VM_STAGING', '$root/vm');
+define('PLK_MNT', '$root/mnt');
+define('PLK_SHARE_CFG', '$root/shares');
+define('PLK_EMHTTP_VAR', '$root/var.ini');
 EOF
   # Prepended to every PHP process, including the runners spawned in the background.
   echo "auto_prepend_file=$root/bootstrap.php" > "$root/ini/zz-plakar-test.ini"

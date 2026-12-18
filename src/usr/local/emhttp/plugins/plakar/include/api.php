@@ -90,7 +90,16 @@ try {
                 'shares' => plk_shares(),
                 'vms'    => plk_vms(),
                 'system' => plk_system_paths(),
+                'share_root' => PLK_MNT . '/user',
+                'roots'  => array_values(array_filter([
+                    ['path' => PLK_MNT . '/user', 'label' => 'Shares'],
+                    ['path' => PLK_MNT . '/disks', 'label' => 'Unassigned devices'],
+                    ['path' => PLK_MNT . '/remotes', 'label' => 'Remote shares'],
+                ], fn($r) => is_dir($r['path']))),
             ]);
+
+        case 'fs_ls':
+            reply(plk_fs_ls((string)($in['path'] ?? '')));
 
         /* -------------------------------------------------------------- */
         /* Klosets                                                        */
@@ -329,14 +338,36 @@ try {
                 } elseif ($type === 'path' || $type === 'system') {
                     $val = plk_clean_path($val);
                     if ($val === '' || $val === '/') fail('invalid path (must be absolute and not /)');
+                    // A whole share picked in the folder tree is stored as a share.
+                    if ($type === 'path' && dirname($val) === PLK_MNT . '/user') {
+                        $type = 'share';
+                        $val = basename($val);
+                    }
                 } else {
                     fail('unknown source type');
                 }
                 $name = plk_slug($type . '-' . ($type === 'path' || $type === 'system' ? ltrim($val, '/') : $val));
-                if (isset($names[$name])) continue; // duplicate
-                $names[$name] = true;
+                $key = "$type:$val";
+                if (isset($names[$name]) && $names[$name] === $key) continue; // duplicate
+                // Different source, same name (long path cut at 60 chars, "a b" vs "a-b"): disambiguate.
+                if (isset($names[$name])) $name = substr($name, 0, 51) . '-' . substr(md5($key), 0, 8);
+                $names[$name] = $key;
                 $sources[] = ['type' => $type, 'value' => $val, 'name' => $name];
             }
+            // Drop folders already included through another selected source (no double backups).
+            $roots = array_filter(array_map('plk_source_root', $sources));
+            $kept = [];
+            $seen = [];
+            foreach ($sources as $s) {
+                $r = plk_source_root($s);
+                if ($r !== null) {
+                    if (isset($seen[$r])) continue;
+                    foreach ($roots as $other) if (strpos($r, $other . '/') === 0) continue 2;
+                    $seen[$r] = true;
+                }
+                $kept[] = $s;
+            }
+            $sources = $kept;
             if (!$sources) fail('add at least one source to back up');
 
             $sched = (array)($f['schedule'] ?? []);

@@ -6,8 +6,10 @@ to the Unraid WebGUI (**Settings → User Utilities → Plakar**) to:
 - **manage klosets**: local (array disk, share, unassigned disk), SFTP, S3 or a custom URI,
   encrypted or not; create one (`plakar create`) or attach an existing one;
   test access, check, run maintenance;
-- **choose what to back up**: shares, **virtual machines**, system directories (USB flash `/boot`,
-  `appdata`, `system`, `domains`...) and any other path, with exclusion patterns;
+- **choose what to back up**: browse shares (and Unassigned Devices disks) as a **folder tree** and tick
+  whole shares, folders or single files; each item shows whether it is **already backed up** (by which
+  job, when), changed since, excluded, or not backed up yet; plus **virtual machines** and system
+  directories (USB flash `/boot`, `appdata`, `system`, `domains`...), with exclusion patterns;
 - **choose where**: each backup job targets one kloset;
 - **schedule** jobs (hourly, daily, weekly, monthly, cron), apply a GFS-style **retention** policy and
   receive **Unraid notifications**;
@@ -108,6 +110,28 @@ Only file-backed disks (vdisk img/qcow2) are backed up; passed-through physical 
 Restoring a VM: restore the snapshot into a folder, copy the files from `disks/` to the paths listed
 in `disks.txt` (with the VM stopped), then `virsh define <vm>.xml` if the VM no longer exists.
 
+### Folder tree and "already backed up"
+
+The job form lists `/mnt/user` (shares), `/mnt/disks` and `/mnt/remotes` (Unassigned Devices), loaded
+folder by folder. Ticking a folder backs up everything inside it; a whole share is stored as a share
+source, anything else as a path. A folder already included through a selected parent is dropped on save.
+
+The badge of each item is computed from the saved jobs:
+
+| Badge | Meaning |
+|---|---|
+| Backed up | inside a source whose last backup succeeded, not excluded |
+| Changed since backup | a file modified after that last successful backup |
+| Not backed up yet | selected in a job that has not succeeded yet |
+| Partly included | a folder containing selected folders or files |
+| Excluded | inside a source, but matched by the job's exclusion patterns |
+
+Exclusions are evaluated with the same rules as Plakar (gitignore syntax matched against the
+**absolute** path, a pattern containing `/` is anchored at `/`): `Cache/` or `*.tmp` match anywhere,
+`appdata/plex` matches nothing under `/mnt/user` — write `/mnt/user/appdata/plex`. The badge reflects
+the job definition and the last run, not the snapshot content: use *Snapshots & restore* to check what a
+snapshot actually contains.
+
 ### Retention
 
 Policy per source (job + name): *N last*, *N daily*, *N weekly*, *N monthly*, *N yearly*. The most
@@ -167,7 +191,9 @@ removed afterwards) with a fake `plakar` binary (`tests/fake-plakar`) that logs 
 mimics the output formats of Plakar 1.1.8; nothing is written to `/boot`, `/usr/local` or `/var/local`.
 
 - `test_lib.php`: path and id validation, settings, cron generation, command execution (no shell,
-  timeouts), `plakar ls` parsing, GFS retention, background tasks.
+  timeouts), `plakar ls` parsing, GFS retention, background tasks, exclusion matching (Plakar's own
+  reference cases, expected results computed with `git check-ignore`, in `ignore_cases.json`), folder
+  listing and backup coverage on a fake `/mnt`.
 - `test_api.php`: every API action end to end, including background tasks run by the real
   `plakar-run.php` (kloset creation and rollback, passphrase fix, backup jobs, retention,
   cancellation, cron runs, Plakar UI restart).

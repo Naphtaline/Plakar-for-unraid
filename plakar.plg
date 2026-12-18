@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name          "plakar">
 <!ENTITY author        "Naphtaline">
-<!ENTITY version       "2026.12.18">
-<!ENTITY md5           "7bcce6ecbe08da6377479ca615127116">
+<!ENTITY version       "2026.12.18a">
+<!ENTITY md5           "ae10a7c1b780c13f36fed58eab62cad9">
 <!ENTITY github        "Naphtaline/Plakar-for-unraid">
 <!ENTITY branch        "main">
 <!ENTITY pluginURL     "https://raw.githubusercontent.com/&github;/&branch;/plakar.plg">
@@ -23,6 +23,11 @@
         min="6.12.0">
 
 <CHANGES>
+### 2026.12.18a
+- Job form: folder tree of shares and Unassigned Devices replaces "Other paths"; pick whole shares, folders or single files
+- Each folder/file shows whether it is already backed up (and by which job, when), changed since, excluded or not backed up yet
+- Last successful backup recorded per source (a failed run no longer hides an earlier success)
+- Fix: two sources whose names collide (long paths) no longer drop one of them
 ### 2026.12.17
 - First release: web interface built into Unraid for Plakar &plakarVersion;
 - Kloset management (local, SFTP, S3, custom), encryption
